@@ -69,7 +69,7 @@
 <header>
   <h1>🌳 L'Arbre de la Reconnaissance</h1>
   <p>Chaque feuille est un motif de gratitude. Déposez la vôtre et regardez l'arbre s'enrichir en direct.</p>
-  <div id="status"><span id="live"></span><span id="count"></span></div>
+  <div id="status"><span id="live"></span><span id="count">Chargement…</span></div>
 </header>
 <main>
   <svg id="tree" viewBox="0 0 800 720" role="img" aria-label="Arbre de la reconnaissance">
@@ -110,8 +110,6 @@
   </form>
 </dialog>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script>
 // ====== CONFIGURATION ======
 // Laisser vide = mode démo (stockage local, synchronisé entre onglets du même navigateur).
@@ -122,11 +120,32 @@ const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 
 const $ = s => document.querySelector(s);
 const NS = "http://www.w3.org/2000/svg";
-const DEMO = !SUPABASE_URL || !window.supabase;
+const DEMO = !SUPABASE_URL;
 const MAX_LEAVES = 400;
 const COLORS = ["#4f7a3a","#6a9a44","#86b34f","#a8c25a","#d9a441","#e0b84f","#c98a3a"];
-const sb = DEMO ? null : window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const FIELDS = "id,name,message,created_at";
+
+// Chargement d'un script externe SANS bloquer l'affichage (abandon après un délai)
+function loadScript(src, ms) {
+  return new Promise((ok, ko) => {
+    if (document.querySelector(`script[src="${src}"]`)) return ok();
+    const el = document.createElement("script"), t = setTimeout(() => ko(new Error("timeout")), ms);
+    el.src = src; el.async = true;
+    el.onload = () => { clearTimeout(t); ok(); };
+    el.onerror = () => { clearTimeout(t); ko(new Error("load")); };
+    document.head.appendChild(el);
+  });
+}
+
+// Appel REST Supabase (fetch natif, 10 s maximum)
+function rest(path, opts = {}) {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 10000);
+  return fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...opts, signal: ctl.signal,
+    headers: { apikey: SUPABASE_ANON_KEY, Authorization: "Bearer " + SUPABASE_ANON_KEY,
+               "Content-Type": "application/json", ...(opts.headers || {}) } })
+    .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+    .finally(() => clearTimeout(t));
+}
 
 // ---------- Accès aux données ----------
 const SEED = [
@@ -139,10 +158,7 @@ const demoList = () => JSON.parse(localStorage.getItem("arbre-demo") || "null") 
 const api = {
   async list() {
     if (DEMO) return demoList();
-    const { data, error } = await sb.from("leaves").select(FIELDS).eq("approved", true)
-      .order("created_at", { ascending: false }).limit(MAX_LEAVES);
-    if (error) throw error;
-    return data;
+    return rest(`leaves?select=${FIELDS}&approved=eq.true&order=created_at.desc&limit=${MAX_LEAVES}`);
   },
   async add(name, message) {
     if (DEMO) {
@@ -150,9 +166,8 @@ const api = {
       localStorage.setItem("arbre-demo", JSON.stringify([item, ...demoList()]));
       return item;
     }
-    const { data, error } = await sb.from("leaves").insert({ name, message }).select(FIELDS).single();
-    if (error) throw error;
-    return data;
+    const rows = await rest("leaves?select=" + FIELDS, { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ name, message }) });
+    return rows[0];
   }
 };
 
@@ -248,19 +263,23 @@ function startRealtime() {
     window.addEventListener("storage", e => { if (e.key === "arbre-demo") sync(demoList()); });
     return;
   }
-  sb.channel("leaves-live")
-    .on("postgres_changes", { event: "*", schema: "public", table: "leaves" }, payload => {
-      if (payload.eventType === "DELETE") return removeLeaf(payload.old.id);
-      const row = payload.new;
-      if (row.approved) {
-        if (!leaves.has(row.id)) { addLeaf(row, { fresh: true }); say((row.name || "Quelqu'un") + " vient de déposer une feuille 🍃"); }
-      } else removeLeaf(row.id);
-    })
-    .subscribe(status => setLive(status === "SUBSCRIBED"));
-  // Filet de sécurité : resynchronisation périodique et au retour sur l'onglet
+  // Secours : interrogation toutes les 15 s (fonctionne même si le temps réel est bloqué)
   const resync = () => api.list().then(l => sync(l)).catch(() => {});
-  setInterval(resync, 60000);
+  setInterval(resync, 15000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) resync(); });
+  // Temps réel instantané : bibliothèque chargée en arrière-plan, sans retarder l'affichage
+  loadScript("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2", 10000).then(() => {
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    sb.channel("leaves-live")
+      .on("postgres_changes", { event: "*", schema: "public", table: "leaves" }, payload => {
+        if (payload.eventType === "DELETE") return removeLeaf(payload.old.id);
+        const row = payload.new;
+        if (row.approved) {
+          if (!leaves.has(row.id)) { addLeaf(row, { fresh: true }); say((row.name || "Quelqu'un") + " vient de déposer une feuille 🍃"); }
+        } else removeLeaf(row.id);
+      })
+      .subscribe(status => setLive(status === "SUBSCRIBED"));
+  }).catch(() => {});
 }
 
 // ---------- Interface ----------
@@ -291,11 +310,12 @@ const spotQueue = [];
 let spotTimer, hlEl = null, lastSpot = 0, projViaButton = false;
 
 function drawQR() {
-  if (!window.qrcode) return;
   const url = location.origin + location.pathname;      // sans paramètres : lien public simple
-  const qr = window.qrcode(0, "M"); qr.addData(url); qr.make();
-  $("#qr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
   $("#qrUrl").textContent = url.replace(/^https?:\/\//, "");
+  loadScript("https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js", 8000).then(() => {
+    const qr = window.qrcode(0, "M"); qr.addData(url); qr.make();
+    $("#qr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+  }).catch(() => {});                                   // sans QR, l'adresse reste affichée
 }
 function showSpot(id) {
   const l = leaves.get(id); if (!l) return;
@@ -326,7 +346,7 @@ document.addEventListener("fullscreenchange", () => { if (!document.fullscreenEl
 
 (async function init() {
   try { sync(await api.list(), true); }
-  catch (e) { say("Impossible de charger les feuilles pour le moment."); }
+  catch (e) { console.error(e); updateCount(); say("Impossible de charger les feuilles (vérifiez l'URL et la clé Supabase)."); }
   startRealtime();
   if (new URLSearchParams(location.search).has("projection")) setProj(true);
 })();
