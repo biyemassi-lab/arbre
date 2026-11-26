@@ -114,8 +114,8 @@
 // ====== CONFIGURATION ======
 // Laisser vide = mode démo (stockage local, synchronisé entre onglets du même navigateur).
 // Pour la version partagée en direct, renseigner les deux valeurs Supabase (voir README.md).
-const SUPABASE_URL = "https://ggfyatvvircbnqoxnxvx.supabase.co";      // ex. "https://xxxx.supabase.co"
-const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdnZnlhdHZ2aXJjYm5xb3hueHZ4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU3MTc3NjEsImV4cCI6MjExMTI5Mzc2MX0.n-B7Pxq7QjCggyFGOBpAXDEqJ1Ouh8m7rW1k3m-HqNw"; // clé "anon public" (publique par conception)
+const SUPABASE_URL = "";      // ex. "https://xxxx.supabase.co"
+const SUPABASE_ANON_KEY = ""; // clé "anon public" (publique par conception)
 // ===========================
 
 const $ = s => document.querySelector(s);
@@ -141,7 +141,7 @@ function loadScript(src, ms) {
 function rest(path, opts = {}) {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 10000);
   return fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...opts, signal: ctl.signal,
-    headers: { apikey: SUPABASE_ANON_KEY, Authorization: "Bearer " + SUPABASE_ANON_KEY,
+    headers: { apikey: SUPABASE_ANON_KEY, ...(SUPABASE_ANON_KEY.startsWith("eyJ") ? { Authorization: "Bearer " + SUPABASE_ANON_KEY } : {}),
                "Content-Type": "application/json", ...(opts.headers || {}) } })
     .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
     .finally(() => clearTimeout(t));
