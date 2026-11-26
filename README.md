@@ -24,6 +24,14 @@ Site statique (un seul `index.html`) publié sur **GitHub Pages**, avec **Supaba
 ### 3. Test du temps réel
 Ouvrir le site dans deux fenêtres, déposer une feuille dans l'une : elle apparaît dans l'autre sans recharger. Le point vert en haut indique la connexion en direct.
 
+## Si la page ne s'affiche pas sur GitHub Pages
+1. Le fichier doit s'appeler exactement `index.html` et se trouver **à la racine** du dépôt (pas dans un sous-dossier, pas `index.html.txt`).
+2. **Settings > Pages** : *Deploy from a branch*, branche `main`, dossier `/ (root)`. Attendre 1 à 2 minutes ; un bandeau « Your site is live » apparaît.
+3. Onglet **Actions** : le déploiement « pages build and deployment » doit être vert.
+4. Adresse à utiliser : `https://<utilisateur>.github.io/<nom-du-dépôt>/` (avec le nom du dépôt). Actualiser avec Ctrl+F5.
+5. Dépôt privé : GitHub Pages exige un compte payant, sinon rendre le dépôt public.
+6. Page blanche : ouvrir la console (F12) et lire le message d'erreur.
+
 ## Mode projection (écran de salle)
 - Bouton **🖥️ Mode projection** sur la page, ou lien direct `https://<utilisateur>.github.io/<dépôt>/?projection` (à ouvrir sur l'ordinateur relié au vidéoprojecteur, puis cliquer sur **⛶ Plein écran**).
 - Affiche l'arbre en grand, un message mis en avant (la feuille est entourée d'un halo doré), et un **QR code** pour que l'assistance dépose sa feuille avec son téléphone.
